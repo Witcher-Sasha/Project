@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
-<title>HALF-LIFE: AFTERMATH — прототип</title>
+<title>HALF-LIFE: AFTERMATH</title>
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
   html, body { width: 100%; height: 100%; overflow: hidden; background: #000; }
@@ -13,41 +13,52 @@
   }
   #crosshair {
     position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%);
-    width: 18px; height: 18px;
+    width: 16px; height: 16px;
   }
   #crosshair::before, #crosshair::after {
-    content: ""; position: absolute; background: #ff7a18; box-shadow: 0 0 4px #ff7a18;
+    content: ""; position: absolute; background: #ffb066; box-shadow: 0 0 4px #ff7a18;
   }
   #crosshair::before { left: 50%; top: 0; width: 2px; height: 100%; transform: translateX(-50%); }
   #crosshair::after  { top: 50%; left: 0; height: 2px; width: 100%; transform: translateY(-50%); }
-  #bottomLeft {
-    position: absolute; left: 24px; bottom: 20px; font-size: 28px; letter-spacing: 2px;
-  }
-  #bottomRight {
-    position: absolute; right: 24px; bottom: 20px; font-size: 28px; letter-spacing: 2px; text-align: right;
-  }
-  #weaponName { font-size: 14px; color: #9fdcff; text-shadow: 0 0 6px rgba(159,220,255,.6); }
+  #bottomLeft { position: absolute; left: 24px; bottom: 20px; font-size: 30px; letter-spacing: 2px; }
+  #healthLabel { font-size: 12px; color: #9fdcff; letter-spacing: 3px; }
+  #bottomRight { position: absolute; right: 24px; bottom: 20px; font-size: 28px; letter-spacing: 2px; text-align: right; }
+  #weaponName { font-size: 13px; color: #9fdcff; text-shadow: 0 0 6px rgba(159,220,255,.6); letter-spacing: 3px; }
+  #topRight { position: absolute; right: 24px; top: 18px; font-size: 14px; color: #cfe8ff; letter-spacing: 1px; text-align: right; }
   #objective {
     position: absolute; top: 18px; left: 50%; transform: translateX(-50%);
     font-size: 15px; letter-spacing: 1px; color: #cfe8ff; text-shadow: 0 0 6px rgba(159,220,255,.6);
+    background: rgba(4,10,16,.45); padding: 6px 16px; border: 1px solid rgba(159,220,255,.25); border-radius: 4px;
   }
-  #hint {
-    position: absolute; top: 44px; left: 50%; transform: translateX(-50%);
-    font-size: 13px; color: #ffd9b0;
+  #hint { position: absolute; top: 56px; left: 50%; transform: translateX(-50%); font-size: 13px; color: #ffd9b0; }
+  #dialogue {
+    position: absolute; left: 50%; bottom: 90px; transform: translateX(-50%);
+    width: min(720px, 86vw); display: none;
+    background: rgba(3,8,14,.72); border-left: 3px solid #ff7a18; border-radius: 4px;
+    padding: 10px 16px;
+  }
+  #dlgSpeaker { font-size: 13px; letter-spacing: 2px; margin-bottom: 4px; }
+  #dlgText { font-size: 16px; color: #e8f0f7; line-height: 1.5; text-shadow: none; }
+  #toast {
+    position: absolute; right: 24px; top: 46px; font-size: 14px; color: #9dffb0;
+    opacity: 0; transition: opacity .4s; text-align: right;
   }
   #vignette {
     position: absolute; inset: 0; background: radial-gradient(ellipse at center, transparent 55%, rgba(255,0,0,.55) 100%);
     opacity: 0; transition: opacity .12s;
   }
+  #fade { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity 1.2s; z-index: 5; }
   #overlay {
-    position: fixed; inset: 0; background: rgba(2,6,10,.92); color: #dfe9f2;
+    position: fixed; inset: 0; background: rgba(2,6,10,.94); color: #dfe9f2;
     display: flex; flex-direction: column; align-items: center; justify-content: center;
     font-family: "Segoe UI", Arial, sans-serif; text-align: center; z-index: 10; cursor: pointer;
   }
-  #overlay h1 { color: #ff7a18; letter-spacing: 6px; font-size: 42px; margin-bottom: 8px; }
-  #overlay h2 { color: #9fdcff; font-weight: 400; letter-spacing: 2px; margin-bottom: 28px; }
-  #overlay p { max-width: 640px; line-height: 1.7; font-size: 15px; color: #b9c6d2; }
-  #overlay .keys { margin-top: 26px; font-size: 14px; color: #ffd9b0; }
+  #overlay h1 { color: #ff7a18; letter-spacing: 6px; font-size: 40px; margin-bottom: 6px; }
+  #overlay h2 { color: #9fdcff; font-weight: 400; letter-spacing: 2px; margin-bottom: 24px; font-size: 18px; }
+  #overlay p { max-width: 660px; line-height: 1.7; font-size: 15px; color: #b9c6d2; }
+  #overlay .keys { margin-top: 24px; font-size: 14px; color: #ffd9b0; line-height: 1.9; }
+  #overlay .start { margin-top: 26px; color: #ff7a18; font-size: 17px; letter-spacing: 2px; animation: pulse 1.6s infinite; }
+  @keyframes pulse { 50% { opacity: .45; } }
   .hidden { display: none !important; }
 </style>
 </head>
@@ -55,22 +66,28 @@
 <div id="hud">
   <div id="vignette"></div>
   <div id="crosshair"></div>
-  <div id="objective">ЦЕЛЬ: зачистить площадку от солдат Альянса</div>
+  <div id="objective">ЦЕЛЬ: выжить</div>
   <div id="hint"></div>
-  <div id="bottomLeft"><span id="health">100</span></div>
+  <div id="dialogue"><div id="dlgSpeaker"></div><div id="dlgText"></div></div>
+  <div id="toast"></div>
+  <div id="topRight"></div>
+  <div id="bottomLeft"><div id="healthLabel">ЗДОРОВЬЕ // HEV</div><span id="health">100</span></div>
   <div id="bottomRight"><div id="weaponName">ЛОМ</div><span id="ammo">—</span></div>
 </div>
+<div id="fade"></div>
 <div id="overlay">
   <h1>HALF-LIFE: AFTERMATH</h1>
-  <h2>ПРОТОТИП // СЕКТОР «БЕЛЫЙ ЛЕС»</h2>
-  <p>Сразу после событий Episode Two. База атакована. Гордон Фримен с ломом, пистолетом
-     и экспериментальной резонансной гравипушкой должен зачистить площадку.</p>
+  <h2>ГЛАВА 1: ПЕПЕЛ СЕВЕРА</h2>
+  <p>Минуты после финала Episode Two. Илай Вэнс мёртв, база «Белый лес» под атакой.
+     Г-Man снова вышел на связь, а Аликс ведёт отряд к поездам.
+     Гордону Фримену предстоит пробиться сквозь солдат Альянса, добраться до поезда
+     и найти корабль-призрак «Бореалис».</p>
   <div class="keys">
     WASD — движение &nbsp;·&nbsp; SHIFT — бег &nbsp;·&nbsp; SPACE — прыжок<br>
-    ЛКМ — атака &nbsp;·&nbsp; ПКМ / E — гравипушка: схватить / бросить<br>
-    1 — лом &nbsp;·&nbsp; 2 — пистолет &nbsp;·&nbsp; 3 — гравипушка &nbsp;·&nbsp; R — перезарядка
+    ЛКМ — атака &nbsp;·&nbsp; ПКМ / E — гравипушка: схватить / бросить &nbsp;·&nbsp; R — перезарядка<br>
+    1 — лом &nbsp;·&nbsp; 2 — пистолет &nbsp;·&nbsp; 3 — ПП &nbsp;·&nbsp; 4 — гравипушка
   </div>
-  <p style="margin-top:30px;color:#ff7a18">Кликните, чтобы начать</p>
+  <div class="start">— КЛИКНИТЕ, ЧТОБЫ НАЧАТЬ —</div>
 </div>
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
