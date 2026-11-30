@@ -228,6 +228,9 @@ const sfx = {
   throw: () => { noiseHit(0.1, 500, 0.12); },
   superWarn: () => { tone(180, 1.3, 'sawtooth', 0.14, 520); },
   superFire: () => { noiseHit(0.6, 260, 0.5); tone(48, 0.8, 'sine', 0.2, -16); },
+  bugbait: () => { tone(320, 0.35, 'sine', 0.1, 220); setTimeout(() => tone(480, 0.25, 'sine', 0.08, 160), 120); },
+  roar: () => { noiseHit(0.5, 180, 0.45); tone(60, 0.9, 'sawtooth', 0.16, 70); },
+  acid: () => { noiseHit(0.16, 800, 0.14); tone(300, 0.12, 'sawtooth', 0.06, -180); },
 };
 
 // ================= HUD =================
@@ -312,7 +315,11 @@ addEventListener('keydown', (e) => {
   const slot = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0'].indexOf(e.code);
   if (slot >= 0) setWeapon(slot);
   if (e.code === 'KeyR') reload();
-  if (e.code === 'KeyE') tryGrab();
+  if (e.code === 'KeyE') {
+    if (buggy.group && player.pos.distanceTo(buggy.pos) < 3.5) toggleBuggy();
+    else tryGrab();
+  }
+  if (e.code === 'KeyG' && game.pheropod) commandAntlions();
 });
 addEventListener('keyup', (e) => { keys[e.code] = false; });
 
@@ -912,6 +919,7 @@ function addProjectile(pos, vel, dmg, kind) {
   else if (kind === 'super') { geo = new THREE.SphereGeometry(0.5, 14, 12); mat = new THREE.MeshBasicMaterial({ color: 0xff5510 }); }
   else if (kind === 'grenade') { geo = new THREE.SphereGeometry(0.09, 10, 8); mat = new THREE.MeshStandardMaterial({ color: 0x3d4a2f, roughness: 0.5, emissive: 0x223311, emissiveIntensity: 0.6 }); }
   else if (kind === 'rocket') { geo = new THREE.CylinderGeometry(0.06, 0.06, 0.5, 8); mat = new THREE.MeshBasicMaterial({ color: 0xffb060 }); }
+  else if (kind === 'acid') { geo = new THREE.SphereGeometry(0.16, 10, 8); mat = new THREE.MeshBasicMaterial({ color: 0x9fff40 }); }
   else { geo = new THREE.BoxGeometry(0.06, 0.06, 0.4); mat = new THREE.MeshBasicMaterial({ color: 0xaaffcc }); }
   const mesh = new THREE.Mesh(geo, mat);
   mesh.position.copy(pos);
@@ -921,7 +929,7 @@ function addProjectile(pos, vel, dmg, kind) {
     mesh.add(light);
   }
   scene.add(mesh);
-  const life = kind === 'grenade' ? 2.2 : kind === 'rocket' ? 4.5 : kind === 'super' ? 5 : 2.5;
+  const life = kind === 'grenade' ? 2.2 : kind === 'rocket' ? 4.5 : kind === 'super' ? 5 : kind === 'acid' ? 3.5 : 2.5;
   projectiles.push({ mesh, vel: vel.clone(), dmg, life, kind });
 }
 function updateProjectiles(dt) {
@@ -929,6 +937,7 @@ function updateProjectiles(dt) {
     const p = projectiles[i];
     p.life -= dt;
     if (p.kind === 'grenade') p.vel.y -= 13 * dt;
+    if (p.kind === 'acid') p.vel.y -= 8 * dt;
     const step = p.vel.length() * dt;
     const dir = p.vel.clone().normalize();
     const wall = raycastWorld(p.mesh.position, dir, step + 0.2);
@@ -937,6 +946,12 @@ function updateProjectiles(dt) {
     if (wall && wall.distance < step + 0.1) {
       if (p.kind !== 'grenade') impact(wall.point, 0xaaffcc);
       hit = true;
+    }
+    if (!hit && p.kind === 'acid' && p.mesh.position.y < 0.18 && p.vel.y < 0) {
+      explode(p.mesh.position.clone(), p.dmg, 4.5, false, 0.7);
+      scene.remove(p.mesh);
+      projectiles.splice(i, 1);
+      continue;
     }
     if (!hit && p.kind === 'grenade' && p.mesh.position.y < 0.12 && p.vel.y < 0) {
       p.mesh.position.y = 0.12;
@@ -971,6 +986,7 @@ function updateProjectiles(dt) {
       if (p.kind === 'grenade') explode(p.mesh.position.clone(), p.dmg, 6, true, 0.45);
       else if (p.kind === 'rocket') explode(p.mesh.position.clone(), p.dmg, 8, true, 0.35);
       else if (p.kind === 'super') { explode(p.mesh.position.clone(), p.dmg, 11, false, 1); addCrater(p.mesh.position.clone(), 4.5); }
+      else if (p.kind === 'acid') explode(p.mesh.position.clone(), p.dmg, 4.5, false, 0.7);
       scene.remove(p.mesh);
       projectiles.splice(i, 1);
     }
@@ -1041,11 +1057,16 @@ const TYPES = {
   zombieFast: { faction: 'xen', hp: 70, speed: 4.6, bodyY: 1.0, bodyR: 0.5, headY: 1.62, headR: 0.28, color: 0x5d4a3a, visor: 0x221100, scale: 0.95, kind: 'melee', dmg: 16 },
   zombiePoison: { faction: 'xen', hp: 160, speed: 2.0, bodyY: 1.05, bodyR: 0.6, headY: 1.7, headR: 0.3, color: 0x3d4a2a, visor: 0x113300, scale: 1.15, kind: 'melee', dmg: 32 },
   zombine:  { faction: 'xen', hp: 130, speed: 1.9, bodyY: 1.0, bodyR: 0.55, headY: 1.62, headR: 0.28, color: 0x46523a, visor: 0x331100, scale: 1, kind: 'melee', dmg: 18 },
+  antlion:  { faction: 'xen', antlion: true, hp: 60, speed: 7.0, bodyY: 0.5, bodyR: 0.55, headY: 0.6, headR: 0.4, color: 0x8a6a3a, visor: 0xffaa22, scale: 1, kind: 'melee', dmg: 14 },
+  antWorker: { faction: 'xen', antlion: true, hp: 45, speed: 5.0, bodyY: 0.5, bodyR: 0.5, headY: 0.6, headR: 0.38, color: 0x6a8a5a, visor: 0xaaff44, scale: 0.9, kind: 'antWorker', dmg: 18 },
+  guardian: { faction: 'xen', hp: 950, speed: 5.6, bodyY: 1.7, bodyR: 1.3, headY: 2.2, headR: 0.8, color: 0x7a3f1f, visor: 0xff5518, scale: 2.6, kind: 'guardian', dmg: 40 },
+  vort:     { faction: 'friendly', hp: 5000, speed: 0, bodyY: 1.0, bodyR: 0.55, headY: 1.72, headR: 0.24, color: 0x5a6a52, visor: 0xff2211, scale: 1, kind: 'npc' },
 };
 const NAMES = {
   soldier: 'СОЛДАТ АЛЬЯНСА', heavy: 'ТЯЖЁЛЫЙ СТРАЖ', elite: 'СОЛДАТ-ЭЛИТА', manhack: 'МАНХЭК', hunter: 'ОХОТНИК', strider: 'СТРАЙДЕР',
   crab: 'ХЕДКРАБ', crabFast: 'БЫСТРЫЙ ХЕДКРАБ', crabPoison: 'ЯДОВИТЫЙ ХЕДКРАБ',
   zombie: 'ЗОМБИ', zombieFast: 'БЫСТРЫЙ ЗОМБИ', zombiePoison: 'ЯДОВИТЫЙ ЗОМБИ', zombine: 'ЗОМБАЙН',
+  antlion: 'МУРАВЬИНЫЙ ЛЕВ', antWorker: 'ЛЕВ-РАБОЧИЙ', guardian: 'ГАРДИАН', vort: 'ВОРТИГОНТ (СОЮЗНИК)',
 };
 function makeEnemy(type, x, z) {
   const t = TYPES[type];
@@ -1100,6 +1121,58 @@ function makeEnemy(type, x, z) {
       leg.position.set(i === 1 ? 0 : (i === 0 ? -0.7 : 0.7), 0.55, i === 1 ? -1.0 : 0.4);
       parts.push(leg);
     }
+  } else if (type === 'antlion' || type === 'antWorker') {
+    const body = new THREE.Mesh(new THREE.SphereGeometry(0.5, 12, 9), bodyMat);
+    body.scale.set(1, 0.7, 1.35);
+    body.position.y = 0.45;
+    parts.push(body);
+    const head = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.5, 8), bodyMat);
+    head.rotation.x = Math.PI / 2;
+    head.position.set(0, 0.5, 0.75);
+    parts.push(head);
+    const eyeMat = new THREE.MeshBasicMaterial({ color: t.visor });
+    for (const ex of [-0.12, 0.12]) {
+      const ey = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), eyeMat);
+      ey.position.set(ex, 0.56, 0.72);
+      parts.push(ey);
+    }
+    for (let i = 0; i < 6; i++) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.5, 0.07), bodyMat);
+      const a = (i / 6) * Math.PI * 2;
+      leg.position.set(Math.cos(a) * 0.45, 0.28, Math.sin(a) * 0.45 - 0.1);
+      leg.rotation.z = Math.cos(a) * 0.7;
+      parts.push(leg);
+    }
+  } else if (type === 'guardian') {
+    const body = new THREE.Mesh(new THREE.SphereGeometry(1.1, 16, 12), bodyMat);
+    body.scale.set(1.1, 0.85, 1.5);
+    body.position.y = 1.7;
+    parts.push(body);
+    const head = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.3, 9), bodyMat);
+    head.rotation.x = Math.PI / 2;
+    head.position.set(0, 2.0, 1.9);
+    parts.push(head);
+    const eyeMat = new THREE.MeshBasicMaterial({ color: t.visor });
+    for (const ex of [-0.28, 0.28]) {
+      const ey = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 6), eyeMat);
+      ey.position.set(ex, 2.15, 1.85);
+      parts.push(ey);
+    }
+    for (let i = 0; i < 4; i++) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.22, 2.6, 0.22), bodyMat);
+      const a = (i / 4) * Math.PI * 2 + 0.6;
+      leg.position.set(Math.cos(a) * 1.2, 1.2, Math.sin(a) * 1.2);
+      leg.rotation.z = Math.cos(a) * 0.55;
+      leg.rotation.x = -Math.sin(a) * 0.55;
+      parts.push(leg);
+    }
+    const m1 = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.9, 6), vmDark);
+    m1.rotation.x = Math.PI / 2.4;
+    m1.position.set(-0.3, 1.6, 2.6);
+    parts.push(m1);
+    const m2 = m1.clone();
+    m2.position.x = 0.3;
+    parts.push(m2);
   } else if (type === 'manhack') {
     const shell = new THREE.Mesh(new THREE.SphereGeometry(0.3, 12, 10), bodyMat);
     shell.scale.y = 0.7;
@@ -1152,6 +1225,14 @@ function makeEnemy(type, x, z) {
       nade.position.set(0.3, 0.95, 0.28);
       parts.push(nade);
     }
+    if (type === 'vort') {
+      const collar = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.1, 0.5), MAT.emissiveGreen);
+      collar.position.set(0, t.bodyY + 0.55, 0);
+      parts.push(collar);
+      const e3 = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), new THREE.MeshBasicMaterial({ color: 0xff2211 }));
+      e3.position.set(0, t.headY + 0.2, 0.15);
+      parts.push(e3);
+    }
   }
   for (const m of parts) { m.castShadow = true; group.add(m); }
   group.scale.setScalar(t.scale);
@@ -1169,6 +1250,7 @@ function makeEnemy(type, x, z) {
     grenTimer: 5 + Math.random() * 4, grenFuse: 0,
     blade, superGlow,
     onGround: false,
+    emergeT: 0, spitTimer: 2, chargeTimer: 5, charging: 0,
     strafeSeed: Math.random() * 10,
     damage(dmg, byPlayer = false) {
       if (this.dead) return;
@@ -1179,6 +1261,7 @@ function makeEnemy(type, x, z) {
         sfx.kill();
         if (byPlayer) game.kills++;
         if (this.type === 'strider') onStriderKilled();
+        if (this.type === 'guardian') onGuardianKilled();
         updateTopRight();
         updateObjectiveProgress();
       }
@@ -1188,6 +1271,16 @@ function makeEnemy(type, x, z) {
   return e;
 }
 function xenPickTarget(e) {
+  if (game.pheropod && TYPES[e.type].antlion) {
+    let best = null, bd = 70;
+    for (const o of enemies) {
+      if (o.dead || o.faction !== 'combine') continue;
+      const d = e.group.position.distanceTo(o.group.position);
+      if (d < bd) { bd = d; best = o; }
+    }
+    if (e.aggroT > 0 && e.aggro && !e.aggro.dead) { e.aggroT -= 1; return e.aggro; }
+    return best;
+  }
   let best = null, bd = Infinity;
   const pd = e.group.position.distanceTo(camera.position) * 0.7;
   if (pd < 45) { best = 'player'; bd = pd; }
@@ -1255,8 +1348,50 @@ function updateEnemies(dt) {
       continue;
     }
     const t = TYPES[e.type];
+    if (e.emergeT > 0) {
+      e.emergeT -= dt;
+      e.group.scale.setScalar(t.scale * Math.max(0.06, 1 - e.emergeT / 1.6));
+      e.vel.x *= 0.3;
+      e.vel.z *= 0.3;
+      e.vel.y -= 22 * dt;
+      moveEntity(e.group.position, e.vel, 1.1, 3.5, dt, false);
+      continue;
+    }
     const eye = e.group.position.clone().add(new THREE.Vector3(0, e.headY, 0));
-    if (e.faction === 'xen') {
+    if (t.kind === 'npc') {
+      e.vel.x *= 0.8;
+      e.vel.z *= 0.8;
+      e.group.rotation.y = Math.atan2(camera.position.x - e.group.position.x, camera.position.z - e.group.position.z);
+    } else if (t.kind === 'guardian') {
+      const dist = camera.position.distanceTo(e.group.position);
+      e.group.rotation.y = Math.atan2(camera.position.x - e.group.position.x, camera.position.z - e.group.position.z);
+      e.chargeTimer -= dt;
+      e.spitTimer -= dt;
+      if (e.charging > 0) {
+        e.charging -= dt;
+        e.vel.x = -Math.sin(e.group.rotation.y) * 15;
+        e.vel.z = -Math.cos(e.group.rotation.y) * 15;
+        if (dist < 2.8) { hurtPlayer(20); e.charging = 0; shakeT = Math.max(shakeT, 0.3); }
+      } else {
+        if (dist > 3.2) {
+          e.vel.x = -Math.sin(e.group.rotation.y) * t.speed;
+          e.vel.z = -Math.cos(e.group.rotation.y) * t.speed;
+        } else {
+          e.vel.x *= 0.85;
+          e.vel.z *= 0.85;
+          e.attackTimer -= dt;
+          if (e.attackTimer <= 0) { e.attackTimer = 1.2; hurtPlayer(t.dmg); shakeT = Math.max(shakeT, 0.3); sfx.hitFlesh(); }
+        }
+        if (e.chargeTimer <= 0 && dist > 9 && dist < 34) { e.chargeTimer = 6 + Math.random() * 3; e.charging = 1.0; sfx.roar(); shakeT = Math.max(shakeT, 0.25); }
+      }
+      if (e.spitTimer <= 0 && dist > 5 && dist < 40) {
+        e.spitTimer = 2.6;
+        const from = eye.clone();
+        const dir = camera.position.clone().sub(from).normalize();
+        addProjectile(from.addScaledVector(dir, 1.5), dir.multiplyScalar(20), 28, 'acid');
+        sfx.acid();
+      }
+    } else if (e.faction === 'xen') {
       const target = xenPickTarget(e);
       const tPos = target === 'player' ? camera.position.clone() : target ? target.group.position.clone().add(new THREE.Vector3(0, target.bodyY, 0)) : null;
       if (!tPos) { e.vel.x *= 0.9; e.vel.z *= 0.9; }
@@ -1266,7 +1401,26 @@ function updateEnemies(dt) {
         toT.y = 0;
         if (toT.lengthSq() > 0.001) toT.normalize();
         e.group.rotation.y = Math.atan2(tPos.x - e.group.position.x, tPos.z - e.group.position.z);
-        if (t.kind === 'leaper') {
+        if (t.kind === 'antWorker') {
+          e.attackTimer -= dt;
+          if (dist < 9) {
+            e.vel.x = -toT.x * t.speed;
+            e.vel.z = -toT.z * t.speed;
+          } else if (dist > 17) {
+            e.vel.x = toT.x * t.speed;
+            e.vel.z = toT.z * t.speed;
+          } else {
+            e.vel.x *= 0.85;
+            e.vel.z *= 0.85;
+          }
+          if (e.attackTimer <= 0 && dist < 28) {
+            e.attackTimer = 2.6 + Math.random();
+            const from = e.group.position.clone().add(new THREE.Vector3(0, 0.6, 0));
+            const dir = tPos.clone().sub(from).normalize();
+            addProjectile(from.addScaledVector(dir, 0.6), dir.multiplyScalar(17), 20, 'acid');
+            sfx.acid();
+          }
+        } else if (t.kind === 'leaper') {
           e.attackTimer -= dt;
           if (dist < 5 && dist > 1.2 && e.onGround && e.attackTimer <= 0) {
             e.attackTimer = 1.4 + Math.random();
@@ -1542,6 +1696,129 @@ function setupLighting() {
   scene.add(levelHemi);
 }
 
+// ================= BUGGY / PHEROPOD / FORTRESS =================
+const buggy = { group: null, pos: new THREE.Vector3(0, 0, -90), vel: new THREE.Vector3(), yaw: 0, speed: 0, driving: false, wheels: [] };
+function buildBuggy() {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.7, 3.6), MAT.danger);
+  body.position.y = 1.0;
+  g.add(body);
+  const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.55, 1.6), MAT.metal);
+  cabin.position.set(0, 1.55, -0.4);
+  g.add(cabin);
+  const wl = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.16, 0.1), MAT.emissiveCyan);
+  wl.position.set(0.7, 1.15, -1.85);
+  g.add(wl);
+  const wr = wl.clone();
+  wr.position.x = -0.7;
+  g.add(wr);
+  for (const wp of [[1.15, 1.35], [-1.15, 1.35], [1.15, -1.35], [-1.15, -1.35]]) {
+    const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.4, 12), vmDark);
+    wheel.rotation.z = Math.PI / 2;
+    wheel.position.set(wp[0], 0.55, wp[1]);
+    g.add(wheel);
+    buggy.wheels.push(wheel);
+  }
+  g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  g.position.copy(buggy.pos);
+  world.add(g);
+  buggy.group = g;
+}
+function updateBuggy(dt) {
+  const b = buggy;
+  if (!b.group) return;
+  if (b.driving) {
+    const accel = (keys['KeyW'] ? 13 : 0) - (keys['KeyS'] ? 11 : 0);
+    b.speed += accel * dt;
+    b.speed *= 1 - 1.1 * dt;
+    b.speed = Math.max(-8, Math.min(24, b.speed));
+    const turn = (keys['KeyA'] ? 1 : 0) - (keys['KeyD'] ? 1 : 0);
+    b.yaw += turn * dt * 1.7 * Math.min(1, Math.abs(b.speed) / 7) * (b.speed < -0.5 ? -1 : 1);
+    b.vel.x = -Math.sin(b.yaw) * b.speed;
+    b.vel.z = -Math.cos(b.yaw) * b.speed;
+  } else {
+    b.vel.x *= 1 - 4 * dt;
+    b.vel.z *= 1 - 4 * dt;
+  }
+  b.vel.y -= 22 * dt;
+  moveEntity(b.pos, b.vel, 1.5, 1.7, dt, false);
+  b.group.position.copy(b.pos);
+  b.group.rotation.y = b.yaw;
+  for (const w of b.wheels) w.rotation.x += b.speed * dt * 2;
+  if (Math.abs(b.speed) > 7) {
+    for (const e of enemies) {
+      if (e.dead) continue;
+      if (e.group.position.distanceTo(b.pos) < 2.4 && Math.abs(e.group.position.y - b.pos.y) < 2.4) {
+        e.damage(85, true);
+        b.speed *= 0.85;
+        shakeT = Math.max(shakeT, 0.15);
+      }
+    }
+  }
+  if (state === 'play') {
+    if (b.driving) hintEl.textContent = 'W/S — газ · A/D — руль · E — выйти';
+    else if (player.pos.distanceTo(b.pos) < 3.5) hintEl.textContent = 'E — сесть в багги';
+  }
+}
+function toggleBuggy() {
+  const b = buggy;
+  b.driving = !b.driving;
+  sfx.doorOpen();
+  if (b.driving) {
+    dropHeld();
+    toast('БАГГИ: W/S — газ, A/D — руль, E — выйти');
+  } else {
+    player.pos.set(b.pos.x - Math.cos(b.yaw) * 2.6, b.pos.y + 0.3, b.pos.z + Math.sin(b.yaw) * 2.6);
+    player.vel.set(0, 0, 0);
+  }
+}
+function commandAntlions() {
+  let n = 0;
+  for (const e of enemies) {
+    if (e.dead || !TYPES[e.type].antlion) continue;
+    let best = null, bd = 70;
+    for (const o of enemies) {
+      if (o.dead || o.faction !== 'combine') continue;
+      const d = e.group.position.distanceTo(o.group.position);
+      if (d < bd) { bd = d; best = o; }
+    }
+    if (best) { e.aggro = best; e.aggroT = 900; n++; }
+  }
+  sfx.bugbait();
+  toast(n > 0 ? 'РОЙ НАПРАВЛЕН НА ЦЕЛЬ' : 'ЛЬВОВ РЯДОМ НЕТ');
+}
+function onGuardianKilled() {
+  if (game.guardianKilled) return;
+  game.guardianKilled = true;
+  shakeT = 0.6;
+  sfx.roar();
+  game.vortRef = makeEnemy('vort', 14, -172);
+  say('ВОРИГАОНТ', 'Фримен... Вожак пал. Его железа — ФЕРОПОД — теперь твоя. Подойди и прими дар вортигонтов.', 5.5);
+  say('АЛИКС (РАДИО)', 'Вортигонт на нашей стороне?! Не ожидала... Подойди к нему, Гордон!', 4);
+  setObjective('ЦЕЛЬ: подойти к вортигонту и получить феромод');
+}
+function grantPheropod() {
+  if (game.pheropod) return;
+  game.pheropod = true;
+  sfx.weaponGet();
+  toast('ФЕРОПОД ПОЛУЧЕН — G: направить муравьиных львов');
+  say('ВОРИГАОНТ', 'Ударь феромодом воздух — и рой пойдёт за тобой. Пусть железо Альянса... пожрёт рой!', 5);
+  say('МЭГНУССОН (РАДИО)', 'Укрепрайон Альянса — северо-восток пустоши. Штурмуй, Фримен! Теперь у тебя есть армия!', 5);
+  setObjective('ГЛАВА 3: ШТУРМ — уничтожить укрепления Альянса (северо-восток, G — призыв львов)');
+}
+function checkFortress() {
+  if (!game.assaultStarted || game.winShown || state !== 'play') return;
+  for (const e of enemies) {
+    if (e.dead || e.faction !== 'combine') continue;
+    if (e.group.position.distanceTo(new THREE.Vector3(58, 0, -171)) < 34) return;
+  }
+  game.winShown = true;
+  say('АЛИКС (РАДИО)', 'Гарнизон разбит, рельсы свободны! Все к поездам! Ты сделал это, Гордон!', 5);
+  say('МЭГНУССОН (РАДИО)', 'Невероятный рейд... Все данные записаны. Увидимся в Белом лесу, Фримен!', 5);
+  say('G-MAN', 'Впечатляет, мистер Фримен... рой, машина, укрепрайон. Наш... разговор мы продолжим позже.', 6);
+  setTimeout(showWin, 9500);
+}
+
 // ================= MAP =================
 function buildMap() {
   clearWorld();
@@ -1551,7 +1828,8 @@ function buildMap() {
   ground.receiveShadow = true;
   world.add(ground);
 
-  addStatic(-15, 0, -80, 150, 6, 2, MAT.concrete);
+  addStatic(-48, 0, -80, 84, 6, 2, MAT.concrete);
+  addStatic(33, 0, -80, 54, 6, 2, MAT.concrete);
   addStatic(60, 0, -60, 2, 6, 40, MAT.concrete);
   addStatic(75, 0, -40, 30, 6, 2, MAT.concrete);
   addStatic(90, 0, 0, 2, 6, 80, MAT.concrete);
@@ -1759,6 +2037,122 @@ function buildMap() {
   makeEnemy('crabFast', -30, 50);
   makeEnemy('hunter', 50, -30);
 
+
+  // ---- ПУСТОШИ СЕВЕРА: песок, багги, скалы, гардиан, крепость ----
+  const sandMat = new THREE.MeshStandardMaterial({ color: 0xd6b579, roughness: 1 });
+  sandMat.map = canvasTex((ctx, sz) => {
+    ctx.fillStyle = '#c9a86e';
+    ctx.fillRect(0, 0, sz, sz);
+    for (let i = 0; i < 1600; i++) {
+      const g2 = 130 + Math.random() * 80 | 0;
+      ctx.fillStyle = 'rgba(' + g2 + ',' + ((g2 * 0.82) | 0) + ',70,' + (0.12 + Math.random() * 0.3).toFixed(2) + ')';
+      ctx.fillRect(Math.random() * sz, Math.random() * sz, 2, 2);
+    }
+  }, 256);
+  sandMat.map.repeat.set(64, 40);
+  const sandPlane = new THREE.Mesh(new THREE.PlaneGeometry(186, 116), sandMat);
+  sandPlane.rotation.x = -Math.PI / 2;
+  sandPlane.position.set(0, 0.03, -135);
+  sandPlane.receiveShadow = true;
+  world.add(sandPlane);
+  addStatic(0, 0, -190, 182, 6, 2, MAT.concrete);
+  addStatic(-90, 0, -135, 2, 6, 112, MAT.concrete);
+  addStatic(90, 0, -135, 2, 6, 112, MAT.concrete);
+  const roadMat = new THREE.MeshStandardMaterial({ color: 0xa8895c, roughness: 1 });
+  const road = new THREE.Mesh(new THREE.PlaneGeometry(10, 66), roadMat);
+  road.rotation.x = -Math.PI / 2;
+  road.position.set(0, 0.05, -116);
+  world.add(road);
+  for (const d of [[-60, -105, 16, 2.4], [-30, -120, 22, 3.0], [25, -100, 14, 2.0], [55, -110, 18, 2.6], [-5, -135, 20, 2.8], [70, -95, 12, 1.8], [-75, -140, 15, 2.2], [35, -138, 17, 2.4], [-45, -95, 13, 1.9]]) {
+    const dune = new THREE.Mesh(new THREE.SphereGeometry(d[2], 14, 10), sandMat);
+    dune.scale.y = d[3] / d[2];
+    dune.position.set(d[0], -(d[2] - d[3]), d[1]);
+    dune.receiveShadow = true;
+    world.add(dune);
+  }
+  for (const r of [[-20, -95, 3, 2, 2.5], [18, -98, 2.5, 3, 2], [-45, -125, 4, 3, 3], [40, -128, 3, 2.4, 2.6], [-70, -100, 3.5, 2.2, 3], [8, -128, 2, 1.6, 2], [62, -140, 3, 2.8, 2.4], [-35, -140, 2.6, 2, 2.2]]) {
+    addStatic(r[0], 0, r[1], r[2], r[3], r[4], MAT.rust);
+  }
+  addStatic(-58, 0, -124, 12, 3.4, 1, MAT.rust);
+  addStatic(-64, 0, -118, 1, 3.4, 13, MAT.rust);
+  addStatic(-58, 3.4, -118, 12, 0.5, 13, MAT.rust);
+  addCrate(-62, 0, -121, 0.9, true);
+  addCrate(-56, 0, -122, 0.9, true);
+  addPickup('health', -60, -121);
+  addPickup('ammo', -54, -120);
+  for (const m of [[-50, -108], [-12, -122], [32, -108], [64, -122], [5, -108]]) {
+    const mound = new THREE.Mesh(new THREE.ConeGeometry(4, 2.2, 9), new THREE.MeshStandardMaterial({ color: 0xb08c52, roughness: 1 }));
+    mound.position.set(m[0], 1.1, m[1]);
+    mound.castShadow = true;
+    world.add(mound);
+  }
+  makeEnemy('antlion', -55, -108);
+  makeEnemy('antlion', -50, -110);
+  makeEnemy('antWorker', -12, -122);
+  makeEnemy('antlion', -14, -120);
+  makeEnemy('antlion', 32, -106);
+  makeEnemy('antWorker', 36, -110);
+  makeEnemy('antlion', 62, -120);
+  makeEnemy('antWorker', 60, -124);
+  makeEnemy('antlion', 6, -106);
+  makeEnemy('antlion', 4, -100);
+  makeEnemy('antlion', -6, -112);
+  makeEnemy('antlion', 0, -135);
+  makeEnemy('antWorker', -30, -135);
+  makeEnemy('antlion', -70, -130);
+  addPickup('ammo', -20, -105);
+  addPickup('health', 30, -115);
+  addPickup('ammo', 50, -100);
+  buildBuggy();
+
+  addStatic(-40, 0, -150, 100, 4.2, 3, MAT.concreteDark);
+  addStatic(58, 0, -150, 64, 4.2, 3, MAT.concreteDark);
+  addStatic(12, 0, -148.4, 4, 1.0, 2.2, MAT.rust);
+  addStatic(17, 0, -149.0, 4, 2.2, 2.2, MAT.rust);
+  addStatic(22, 0, -149.6, 4, 3.4, 2.2, MAT.rust);
+  const pit = new THREE.Mesh(new THREE.CircleGeometry(12, 24), new THREE.MeshStandardMaterial({ color: 0x8a6a3e, roughness: 1 }));
+  pit.rotation.x = -Math.PI / 2;
+  pit.position.set(15, 0.06, -168);
+  world.add(pit);
+  const boneMat = new THREE.MeshStandardMaterial({ color: 0xd8d2be, roughness: 0.8 });
+  for (const b of [[10, -164], [18, -172], [12, -174], [20, -163], [8, -176]]) {
+    const bone = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.35, 2.2), boneMat);
+    bone.position.set(b[0], 0.2, b[1]);
+    bone.rotation.y = Math.random() * 3;
+    bone.castShadow = true;
+    world.add(bone);
+  }
+  addPickup('health', 14, -160);
+  addPickup('ammo', 20, -160);
+
+  addStatic(30, 0, -171, 1, 5, 26, MAT.metal);
+  addStatic(86, 0, -171, 1, 5, 26, MAT.metal);
+  addStatic(58, 0, -184, 56, 5, 1, MAT.metal);
+  addStatic(37, 0, -158, 14, 5, 1, MAT.metal);
+  addStatic(68, 0, -158, 36, 5, 1, MAT.metal);
+  addStatic(58, 0, -176, 6, 7, 6, MAT.hull);
+  addStatic(44, 0, -166, 1.2, 3, 1.2, MAT.hull);
+  addStatic(72, 0, -166, 1.2, 3, 1.2, MAT.hull);
+  const fl1 = new THREE.PointLight(0x66e0ff, 1.0, 24);
+  fl1.position.set(58, 5, -170);
+  world.add(fl1);
+  const fl2 = new THREE.PointLight(0xff5533, 0.9, 18);
+  fl2.position.set(46, 4, -178);
+  world.add(fl2);
+  addCrate(40, 0, -182, 0.9, true);
+  addCrate(76, 0, -182, 0.9, true);
+  addCrate(34, 0, -162);
+  addPickup('health', 58, -166);
+  addPickup('ammo', 66, -170);
+  makeEnemy('soldier', 40, -166);
+  makeEnemy('soldier', 52, -162);
+  makeEnemy('soldier', 70, -168);
+  makeEnemy('heavy', 58, -170);
+  makeEnemy('heavy', 44, -176);
+  makeEnemy('elite', 66, -176);
+  makeEnemy('elite', 52, -180);
+  makeEnemy('hunter', 74, -164);
+
   player.pos.set(0, 0, 55);
   player.vel.set(0, 0, 0);
   player.yaw = Math.PI;
@@ -1793,6 +2187,33 @@ function buildMap() {
     say('АЛИКС (РАДИО)', 'Депо! Если расчистим пути, уведём людей на север по рельсам. Осторожно: зомби-солдаты швыряют гранаты — разбегайся, когда увидят зелёное свечение!', 4.5);
     setObjective('ЦЕЛЬ: зачистить депо и пробиться к арене');
   });
+  addTrigger(0, -86, 8, () => {
+    say('АЛИКС (РАДИО)', 'Пустошь... Багги прямо у ворот. Муравьиные львы уже тут — дави их бампером и гони до скал!', 5);
+    setObjective('ГЛАВА 2: ПУСТОШИ — сесть в багги (E) и доехать до скал');
+  });
+  addTrigger(15, -146, 7, () => {
+    say('МЭГНУССОН (РАДИО)', 'Дальше машина не пройдёт — завал. Вверх по уступам, Фримен. И тише... там, за хребтом, гнездо.', 5);
+    setObjective('ЦЕЛЬ: взобраться по скалам через завал');
+  });
+  addTrigger(15, -157, 7, () => {
+    const g = makeEnemy('guardian', 15, -168);
+    g.emergeT = 1.6;
+    g.group.scale.setScalar(0.06);
+    sfx.roar();
+    shakeT = 0.8;
+    for (let i = 0; i < 18; i++) {
+      const dust = new THREE.Mesh(new THREE.SphereGeometry(0.3 + Math.random() * 0.4, 8, 6), new THREE.MeshBasicMaterial({ color: 0xc9a86e, transparent: true, opacity: 0.8 }));
+      dust.position.set(15 + (Math.random() - 0.5) * 5, 0.3, -168 + (Math.random() - 0.5) * 5);
+      effects.push({ obj: dust, life: 0.7 + Math.random() * 0.5, fade: 1.5, vel: new THREE.Vector3((Math.random() - 0.5) * 5, 3 + Math.random() * 4, (Math.random() - 0.5) * 5), grav: true });
+    }
+    say('АЛИКС (РАДИО)', 'ПЕСОК ИДЁТ! ГАРДИАН — вожак львов, он ОГРОМНЫЙ! Беги, целься в голову, обходи его рывки!', 5);
+    setObjective('ЦЕЛЬ: УНИЧТОЖИТЬ ГАРДИАНА (вожак муравьиных львов)');
+  });
+  addTrigger(47, -154, 7, () => {
+    game.assaultStarted = true;
+    say('МЭГНУССОН (РАДИО)', 'Вот их укрепрайон! Феромод в дело — рой пойдёт с тобой. Уничтожьте ВСЕХ, Фримен!', 5);
+    setObjective('ГЛАВА 3: ШТУРМ — уничтожить гарнизон Альянса (G — призыв львов)');
+  });
 }
 
 // ================= GAME STATE / STORY / HUD =================
@@ -1816,12 +2237,12 @@ function onGravgunFound() {
   updateTopRight();
 }
 function onStriderKilled() {
-  if (game.winShown) return;
-  game.winShown = true;
-  say('АЛИКС (РАДИО)', 'Страйдер упал! Гордон, ты великолепен! Путь на север свободен — все к поездам!', 5);
-  say('МЭГНУССОН (РАДИО)', 'Невероятно! Записываю все данные... Фримен, ты только что переписал учебник по борьбе со страйдерами. Поезда ждут — не задерживайся!', 5);
-  say('G-MAN', 'Впечатляюще, доктор Фримен... как всегда. Не расслабляйтесь: наш... разговор ещё не окончен. Мы продолжим.', 6);
-  setTimeout(showWin, 10000);
+  if (game.ch2Started) return;
+  game.ch2Started = true;
+  say('АЛИКС (РАДИО)', 'Страйдер упал! Но рельсы идут дальше — через пустошь. Выходи из арены, ворота на севере открыты!', 5.5);
+  say('МЭГНУССОН (РАДИО)', 'За воротами ждёт БАГГИ! Пустыня кишит муравьиными львами — дави их бампером и гони до скал!', 5.5);
+  say('G-MAN', 'Впечатляюще, доктор Фримен... но путь только начинается. Мы ещё поговорим.', 5);
+  setObjective('ГЛАВА 2: ПУСТОШИ СЕВЕРА — выйти через северные ворота');
 }
 function chapter1Intro() {
   say('G-MAN', 'Просыпайтесь, мистер Фримен. Встаньте и... улыбнитесь. Не так уж дурно для человека, который пытался всё исправить.', 6);
@@ -1837,10 +2258,10 @@ function showWin() {
   const t = Math.round((performance.now() - startTime) / 1000);
   const mm = Math.floor(t / 60), ss = t % 60;
   overlay.innerHTML =
-    '<h1>ГЛАВА ЗАВЕРШЕНА</h1>' +
-    '<h2>ПУТЬ НА СЕВЕР ОТКРЫТ</h2>' +
-    '<p>Страйдер уничтожен, арена Альянса зачищена. Аликс вывела уцелевших к поездам,<br>' +
-    'а G-Man снова растворился в тени — до следующей «беседы».</p>' +
+    '<h1>ГЛАВЫ 1–3 ЗАВЕРШЕНЫ</h1>' +
+    '<h2>РЕЛЬСЫ СВОБОДНЫ — ВСЕ К ПОЕЗДАМ</h2>' +
+    '<p>Страйдер пал, пустоши покорёны, Гардиан повержен, а рой с феромодом сожрал укрепрайон Альянса.<br>' +
+    'Аликс и вортигонты вывели уцелевших к поездам, а G-Man снова растворился в тени...</p>' +
     '<p>Убито врагов: ' + game.kills + ' &nbsp;·&nbsp; Оружие найдено: ' +
     owned.filter(Boolean).length + ' / 10 &nbsp;·&nbsp; Время: ' + mm + ':' + (ss < 10 ? '0' : '') + ss + '</p>' +
     '<div class="start">— КЛИКНИТЕ, ЧТОБЫ ИГРАТЬ СНОВА —</div>';
@@ -1880,6 +2301,23 @@ function hurtPlayer(dmg) {
 
 // ================= PLAYER UPDATE =================
 function updatePlayer(dt) {
+  if (buggy.driving) {
+    player.pos.set(buggy.pos.x, buggy.pos.y + 0.5, buggy.pos.z);
+    player.vel.set(0, 0, 0);
+    player.onGround = true;
+    if (shakeT > 0) {
+      shakeT = Math.max(0, shakeT - dt);
+      camera.position.set(
+        player.pos.x + (Math.random() - 0.5) * shakeT * 0.7,
+        player.pos.y + player.eye + (Math.random() - 0.5) * shakeT * 0.7,
+        player.pos.z + (Math.random() - 0.5) * shakeT * 0.7
+      );
+    } else {
+      camera.position.set(player.pos.x, player.pos.y + player.eye, player.pos.z);
+    }
+    camera.rotation.set(player.pitch, player.yaw, 0);
+    return;
+  }
   const sprint = keys['ShiftLeft'] || keys['ShiftRight'];
   const speed = sprint ? 9.4 : 6.2;
   let fx = 0, fz = 0;
@@ -1953,12 +2391,15 @@ function loop() {
   if (locked && state === 'play') {
     updatePlayer(dt);
     updateWeapon(dt);
+    updateBuggy(dt);
     updatePlanks(dt);
     updateCrates(dt);
     updateDoors(dt);
     updatePlates();
     updateEnemies(dt);
     updateTriggers();
+    if (game.vortRef && !game.pheropod && !game.vortRef.dead && game.vortRef.group.position.distanceTo(player.pos) < 5) grantPheropod();
+    checkFortress();
     updatePickups(dt);
     updateWeaponPickups(dt);
     updateProjectiles(dt);
